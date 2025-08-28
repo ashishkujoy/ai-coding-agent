@@ -1,0 +1,14 @@
+{
+  "compilerOptions": {
+    "target": "ES2020",               // Modern JavaScript output
+    "module": "CommonJS",             // Suitable for Node.js
+    "strict": true,                   // Enable all strict type checks
+    "esModuleInterop": true,          // For compatibility with CommonJS modules
+    "skipLibCheck": true,             // Speeds up compilation by skipping type checks of declaration files
+    "forceConsistentCasingInFileNames": true, // Ensures consistent file name casing
+    "outDir": "./dist",               // Output directory for compiled files
+    "rootDir": "./src"                // Root directory of your source files
+  },
+  "include": ["src"],
+  "exclude": ["node_modules", "dist"]
+}
