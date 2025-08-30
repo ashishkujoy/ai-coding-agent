@@ -1,14 +1,18 @@
-import yargs from "yargs";
-import { hideBin } from "yargs/helpers";
 import { cli } from "./src/cli";
+import readline from "readline/promises";
 
-const main = () => {
-    const args = yargs(hideBin(process.argv)).parse() as any;
-    delete args["$0"];
-    args["userMessage"] = args["_"];
-    delete args["_"];
+const main = async () => {
+    const io = readline.createInterface({
+        input: process.stdin,
+        output: process.stdout,
+    });
 
-    cli(args);
+    await cli({
+        in: async (message: string) => io.question(message),
+        out: (message: string) => io.write(`${message}\n`),
+    });
+
+    await io.close();
 };
 
 main();
