@@ -7,8 +7,8 @@
     "skipLibCheck": true,             // Speeds up compilation by skipping type checks of declaration files
     "forceConsistentCasingInFileNames": true, // Ensures consistent file name casing
     "outDir": "./dist",               // Output directory for compiled files
-    "rootDir": "./src"                // Root directory of your source files
+    "rootDir": "."                // Root directory of your source files
   },
-  "include": ["src"],
+  "include": ["src", "./main.ts"],
   "exclude": ["node_modules", "dist"]
 }
