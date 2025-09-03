@@ -13,7 +13,7 @@ export class GraphState {
         if (!task) return false;
         const { interrupts } = task;
 
-        return interrupts.length === 0;
+        return interrupts.length !== 0;
     }
 
     public getInterruption(): Interrupt | undefined {

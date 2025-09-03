@@ -1,12 +1,10 @@
 import {
+    AIMessage,
     BaseMessage,
     HumanMessage,
     SystemMessage,
 } from "@langchain/core/messages";
 import { ChatGoogleGenerativeAI } from "@langchain/google-genai";
-import { REQUIREMENT_GATHERING_PROMPT } from "../prompts/requirement-gathering";
-
-import { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import {
     Annotation,
     Command,
@@ -14,67 +12,90 @@ import {
     MemorySaver,
     messagesStateReducer,
     START,
-    StateGraph
+    StateGraph,
 } from "@langchain/langgraph";
-import { ToolNode } from "@langchain/langgraph/prebuilt";
 import "dotenv/config";
-import { GraphState } from "../models/graphState";
+import { REQUIREMENT_GATHERING_PROMPT } from "../prompts/requirement-gathering";
 import { userFeedbackTool } from "../tools/userFeedbackTool";
+import { ToolNode } from "@langchain/langgraph/prebuilt";
+import { last } from "../arrays";
+import { GraphState } from "../models/graphState";
+import readline from "readline/promises";
+import { IterableReadableStream } from "@langchain/core/utils/stream";
 
-const RequirementAgentState = Annotation.Root({
+const AgentState = Annotation.Root({
     messages: Annotation<BaseMessage[]>({
         default: () => [],
         reducer: messagesStateReducer,
     }),
 });
 
-const gatherRequirementNode =
-    (model: BaseChatModel) =>
-    async (state: typeof RequirementAgentState.State) => {
-        const response = await model.invoke(state.messages);
-        if (!response.tool_calls) {
-            return new Command({
-                goto: END,
-                update: { messages: [response] },
-            });
-        }
+const gatherRequirement =
+    (model: any) => async (state: typeof AgentState.State) => {
+        const response: AIMessage = await model.invoke(state.messages);
+        const toolCall = last(response.tool_calls || []);
+        const nextNode = toolCall ? "tools" : END;
+
         return new Command({
-            goto: "tools",
+            goto: nextNode,
             update: { messages: [response] },
         });
     };
 
-const main = async () => {
+const createGraph = () => {
+    const memory = new MemorySaver();
+    const tools = new ToolNode([userFeedbackTool]);
+
     const model = new ChatGoogleGenerativeAI({
         model: "gemini-2.5-flash",
     }).bindTools([userFeedbackTool]);
 
-    const toolsNode = new ToolNode([userFeedbackTool]);
-    const checkpointer = new MemorySaver();
-
-    const graph = new StateGraph(RequirementAgentState)
-        .addNode("tools", toolsNode)
-        .addNode("gatherRequirements", gatherRequirementNode(model as any), {
+    const stateGraph = new StateGraph(AgentState)
+        .addNode("gatherRequirement", gatherRequirement(model), {
             ends: [END, "tools"],
         })
-        .addEdge(START, "gatherRequirements")
-        .addEdge("tools", "gatherRequirements")
-        .compile({ checkpointer });
+        .addNode("tools", tools)
+        .addEdge(START, "gatherRequirement")
+        .addEdge("tools", "gatherRequirement")
+        .compile({ checkpointer: memory });
 
-    const config = { configurable: { thread_id: Date.now() } };
+    return stateGraph;
+};
 
-    const stream = await graph.stream({
+const main = async () => {
+    const config = { configurable: { thread_id: Date.now().toString() } };
+    const rl = readline.createInterface({
+        input: process.stdin,
+        output: process.stdout,
+    });
+
+    const stateGraph = createGraph();
+
+    let stream: IterableReadableStream<any> = await stateGraph.stream({
         messages: [
             new SystemMessage(REQUIREMENT_GATHERING_PROMPT),
-            new HumanMessage("Create a todo application"),
+            new HumanMessage("Write a fibonacci sequence generator."),
         ],
     }, config);
 
-    for await (const event of stream) {
+    while (true) {
+        for await (const chunk of stream) {}
+        const graphState = new GraphState(await stateGraph.getState(config));
+        // console.log(JSON.stringify(graphState, null, 2));
+        if (!graphState.isInterrupted()) break;
+        const userResponse = await rl.question(
+            graphState.getInterruption()?.value.question + "\n",
+        );
+        stream = await stateGraph.stream(
+            new Command({
+                resume: { userResponse },
+            }),
+            config,
+        );
     }
-
-    const state = new GraphState(await graph.getState(config));
-    console.log(state.getInterruption());
+    await rl.close();
+    const state = await stateGraph.getState(config);
+    console.log("Final Messages:", state);
 };
 
 main();
