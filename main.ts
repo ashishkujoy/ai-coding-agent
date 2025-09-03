@@ -25,47 +25,35 @@ const updateState2 = (state: typeof TopLevelState.State) => {
     return { state2: "Updated State 2" };
 };
 
-const updateNestedState1 = (state: typeof TopLevelState.State) => {
-    return {
-        nested: {
-            ...state.nested,
-            nestedState1: "Updated Nested State 1" + Date.now().toString(),
-        },
-    };
-};
+// Approach 4: Pre-compiled reusable subgraph
+const nestedStateGraph = new StateGraph(NestedState)
+    .addNode("updateNestedState1", (state: typeof NestedState.State) => ({
+        nestedState1: "Updated Nested State 1" + Date.now().toString(),
+    }))
+    .addNode("updateNestedState2", (state: typeof NestedState.State) => ({
+        nestedState2: "Updated Nested State 2" + Date.now().toString(),
+    }))
+    .addEdge(START, "updateNestedState1")
+    .addEdge("updateNestedState1", "updateNestedState2")
+    .addEdge("updateNestedState2", END)
+    .compile();
 
-const updateNestedState2 = (state: typeof TopLevelState.State) => {
-    return {
-        nested: {
-            ...state.nested,
-            nestedState2: "Updated Nested State 2" + Date.now().toString(),
-        },
-    };
-};
-
-const createChildGraph = () => {
-    const graph = new StateGraph(TopLevelState)
-        .addNode("updateState1", updateNestedState1)
-        .addNode("updateState2", updateNestedState2)
-        .addEdge(START, "updateState1")
-        .addEdge("updateState1", "updateState2")
-        .addEdge("updateState2", END)
-        .compile();
-
-    return graph;
+const updateNestedWithPrecompiledGraph = async (state: typeof TopLevelState.State) => {
+    const result = await nestedStateGraph.invoke(state.nested);
+    return { nested: result };
 };
 
 const main = async () => {
     const checkpointer = new MemorySaver();
+    
     const graph = new StateGraph(TopLevelState)
         .addNode("updateState1", updateState1)
         .addNode("updateState2", updateState2)
-        // .addNode("updateNestedState", updateNestedState)
-        .addNode("updateNestedState", createChildGraph())
+        .addNode("updateNestedState", updateNestedWithPrecompiledGraph)
         .addEdge("updateState1", "updateNestedState")
         .addEdge("updateNestedState", "updateState2")
         .addEdge(START, "updateState1")
-        .addEdge("updateNestedState", END)
+        .addEdge("updateState2", END)
         .compile({ checkpointer });
 
     const config = {
